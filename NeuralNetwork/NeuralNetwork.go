@@ -46,15 +46,17 @@ func NewNeuralNetwork(layerSizes []int, activationFunction ActivationFunctions.A
 	return network, nil
 }
 
-func (self *NeuralNetwork) Predict(input mat.Vector) mat.Vector {
+func (self *NeuralNetwork) Predict(input mat.Vector, isForLearning bool) mat.Vector {
 	self.rawOutputs = append(self.rawOutputs, make([]*mat.VecDense, 0))
 	self.predictions = append(self.predictions, make([]*mat.VecDense, 0))
 	var batchIndex int = len(self.rawOutputs) - 1
 
 	// Input is treated as prediction of 0th layer in backpropagation
-	var inputCopy *mat.VecDense = mat.NewVecDense(input.Len(), nil)
-	inputCopy.CopyVec(input)
-	self.predictions[batchIndex] = append(self.predictions[batchIndex], inputCopy)
+	if isForLearning {
+		var inputCopy *mat.VecDense = mat.NewVecDense(input.Len(), nil)
+		inputCopy.CopyVec(input)
+		self.predictions[batchIndex] = append(self.predictions[batchIndex], inputCopy)
+	}
 
 	var prevAct *mat.VecDense = mat.NewVecDense(input.Len(), nil)
 	prevAct.CopyVec(input)
@@ -66,9 +68,11 @@ func (self *NeuralNetwork) Predict(input mat.Vector) mat.Vector {
 		rawVec.MulVec(weight.T(), prevAct)
 		rawVec.AddVec(rawVec, self.biases[i])
 
-		var rawVal *mat.VecDense = mat.NewVecDense(rawVec.Len(), nil)
-		rawVal.CopyVec(rawVec)
-		self.rawOutputs[batchIndex] = append(self.rawOutputs[batchIndex], rawVal)
+		if isForLearning {
+			var rawVal *mat.VecDense = mat.NewVecDense(rawVec.Len(), nil)
+			rawVal.CopyVec(rawVec)
+			self.rawOutputs[batchIndex] = append(self.rawOutputs[batchIndex], rawVal)
+		}
 
 		var ok bool
 		result, ok = self.activationFunction.Apply(rawVec).(*mat.VecDense)
@@ -76,9 +80,11 @@ func (self *NeuralNetwork) Predict(input mat.Vector) mat.Vector {
 			panic("Result of activation function cannot be cast to *mat.VecDense")
 		}
 
-		var predVal *mat.VecDense = mat.NewVecDense(result.Len(), nil)
-		predVal.CopyVec(result)
-		self.predictions[batchIndex] = append(self.predictions[batchIndex], predVal)
+		if isForLearning {
+			var predVal *mat.VecDense = mat.NewVecDense(result.Len(), nil)
+			predVal.CopyVec(result)
+			self.predictions[batchIndex] = append(self.predictions[batchIndex], predVal)
+		}
 
 		prevAct = mat.NewVecDense(result.Len(), nil)
 		prevAct.CopyVec(result)
@@ -105,14 +111,14 @@ func (self *NeuralNetwork) LearnBatch(predictions []mat.Vector, expectedResults 
 		for j := len(self.weights) - 1; j >= 0; j-- {
 			// Calculate gradient for previous layer
 			r, c := self.weights[j].Dims()
-			var delta *mat.VecDense = mat.NewVecDense(r, nil)
+			var delta *mat.VecDense = mat.NewVecDense(c, nil)
 			delta.MulElemVec(currGradient, self.activationFunction.ApplyDerivative(self.rawOutputs[i][j]))
 
 			// Calculate mod to weights from batch sample (i)
 			var weightsMod *mat.Dense = mat.NewDense(r, c, nil)
 			// Taking predictions[i][j] instead of [i][j-1] because the data structured is compiled with input as first element
 			// instead of adding an 'input' variable and checking if we are at first layer
-			weightsMod.Mul(delta, self.predictions[i][j].T())
+			weightsMod.Mul(self.predictions[i][j], delta.T())
 			if finalWeightsMods[j] == nil {
 				finalWeightsMods[j] = mat.NewDense(r, c, nil)
 			}
@@ -123,8 +129,8 @@ func (self *NeuralNetwork) LearnBatch(predictions []mat.Vector, expectedResults 
 			}
 			finalBiasMods[j].AddVec(finalBiasMods[j], delta)
 			// For next iteration
-			prevGrad := mat.NewVecDense(c, nil)
-			prevGrad.MulVec(self.weights[j].T(), delta)
+			prevGrad := mat.NewVecDense(r, nil)
+			prevGrad.MulVec(self.weights[j], delta)
 			currGradient = prevGrad
 		}
 
