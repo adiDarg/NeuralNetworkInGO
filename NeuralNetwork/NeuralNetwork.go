@@ -3,6 +3,7 @@ package NeuralNetwork
 import (
 	"NeuralNetwork/ActivationFunctions"
 	"NeuralNetwork/LossFunctions"
+	"NeuralNetwork/WeightInitialization"
 	"errors"
 
 	"gonum.org/v1/gonum/mat"
@@ -19,7 +20,8 @@ type NeuralNetwork struct {
 }
 
 func NewNeuralNetwork(layerSizes []int, activationFunction ActivationFunctions.ActivationFunction,
-	lossFunction LossFunctions.LossFunction, learningRate float64) (*NeuralNetwork, error) {
+	lossFunction LossFunctions.LossFunction, learningRate float64,
+	weightInitializer WeightInitialization.WeightInitializer) (*NeuralNetwork, error) {
 	if len(layerSizes) < 2 {
 		return nil, errors.New("neural network must have at least input and output (2) layers")
 	}
@@ -28,6 +30,10 @@ func NewNeuralNetwork(layerSizes []int, activationFunction ActivationFunctions.A
 	for i := 1; i < len(layerSizes); i++ {
 		weights = append(weights, mat.NewDense(layerSizes[i-1], layerSizes[i], nil))
 		biases = append(biases, mat.NewVecDense(layerSizes[i], nil))
+	}
+	err := weightInitializer.InitWeightsAndBiases(weights, biases)
+	if err != nil {
+		return nil, err
 	}
 	var network *NeuralNetwork = &NeuralNetwork{
 		weights: weights, biases: biases,

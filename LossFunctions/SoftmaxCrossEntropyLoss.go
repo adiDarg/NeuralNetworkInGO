@@ -15,16 +15,16 @@ func NewSoftmaxCrossEntropyLoss() *SoftmaxCrossEntropyLoss {
 }
 
 func (self *SoftmaxCrossEntropyLoss) GetLoss(prediction mat.Vector, expectedResult mat.Vector) float64 {
-	var softMaxPred mat.Vector = getSoftMax(prediction)
+	var softMaxPred mat.Vector = GetSoftMax(prediction)
 	return self.crossEntropyLoss.GetLoss(softMaxPred, expectedResult)
 }
 func (self *SoftmaxCrossEntropyLoss) GetGradient(prediction mat.Vector, expectedResult mat.Vector) mat.Vector {
-	var softMaxPred mat.Vector = getSoftMax(prediction)
+	var softMaxPred mat.Vector = GetSoftMax(prediction)
 	var gradient *mat.VecDense = mat.NewVecDense(softMaxPred.Len(), nil)
 	gradient.SubVec(softMaxPred, expectedResult)
 	return gradient
 }
-func getSoftMax(x mat.Vector) mat.Vector {
+func GetSoftMax(x mat.Vector) mat.Vector {
 	var n int = x.Len()
 	var result *mat.VecDense = mat.NewVecDense(n, nil)
 	if n == 0 {
