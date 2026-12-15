@@ -95,7 +95,7 @@ func (self *NeuralNetwork) Predict(input mat.Vector, isForLearning bool) mat.Vec
 	return result
 }
 
-func (self *NeuralNetwork) LearnBatch(predictions []mat.Vector, expectedResults []mat.Vector, batchSize int) error {
+func (self *NeuralNetwork) LearnBatch(expectedResults []mat.Vector, batchSize int) error {
 	defer self.clearPredictionMemory()
 	if len(self.rawOutputs) < batchSize || len(self.predictions) < batchSize {
 		return fmt.Errorf(
@@ -106,14 +106,14 @@ func (self *NeuralNetwork) LearnBatch(predictions []mat.Vector, expectedResults 
 		)
 	}
 	var gradients []mat.Vector = make([]mat.Vector, 0)
-	for i := range predictions {
-		gradients = append(gradients, self.lossFunction.GetGradient(predictions[i], expectedResults[i]))
+	for i := range self.predictions {
+		gradients = append(gradients, self.lossFunction.GetGradient(self.predictions[i][len(self.predictions[i])-1], expectedResults[i]))
 	}
 
 	var finalWeightsMods []*mat.Dense = make([]*mat.Dense, len(self.weights))
 	var finalBiasMods []*mat.VecDense = make([]*mat.VecDense, len(self.biases))
 
-	for i := range predictions {
+	for i := range self.predictions {
 		var currGradient *mat.VecDense = mat.NewVecDense(gradients[i].Len(), nil)
 		currGradient.CopyVec(gradients[i])
 		for j := len(self.weights) - 1; j >= 0; j-- {
@@ -123,14 +123,12 @@ func (self *NeuralNetwork) LearnBatch(predictions []mat.Vector, expectedResults 
 			delta.MulElemVec(currGradient, self.activationFunction.ApplyDerivative(self.rawOutputs[i][j]))
 
 			// Calculate mod to weights from batch sample (i)
-			var weightsMod *mat.Dense = mat.NewDense(r, c, nil)
 			// Taking predictions[i][j] instead of [i][j-1] because the data structured is compiled with input as first element
 			// instead of adding an 'input' variable and checking if we are at first layer
-			weightsMod.Mul(self.predictions[i][j], delta.T())
 			if finalWeightsMods[j] == nil {
 				finalWeightsMods[j] = mat.NewDense(r, c, nil)
 			}
-			finalWeightsMods[j].Add(finalWeightsMods[j], weightsMod)
+			finalWeightsMods[j].RankOne(finalWeightsMods[j], 1, self.predictions[i][j], delta)
 			// Calculate mod to biases from batch sample (i)
 			if finalBiasMods[j] == nil {
 				finalBiasMods[j] = mat.NewVecDense(c, nil)
@@ -152,7 +150,6 @@ func (self *NeuralNetwork) LearnBatch(predictions []mat.Vector, expectedResults 
 	}
 	return nil
 }
-
 func (self *NeuralNetwork) clearPredictionMemory() {
 	self.rawOutputs = self.rawOutputs[:0]
 	self.predictions = self.predictions[:0]

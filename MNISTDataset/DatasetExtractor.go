@@ -58,6 +58,12 @@ func (self *MNISTDataset) extractLabelsFile(path string) ([]mat.MutableVector, e
 	if err != nil {
 		return nil, err
 	}
+	defer func(file *os.File) {
+		err := file.Close()
+		if err != nil {
+			fmt.Println(err)
+		}
+	}(file)
 	// Verify magic number to ensure file is read correctly
 	magic, err := readFromFile[int32](file)
 	if err != nil {
@@ -71,15 +77,22 @@ func (self *MNISTDataset) extractLabelsFile(path string) ([]mat.MutableVector, e
 	if err != nil {
 		return nil, err
 	}
+	if size < 0 {
+		return nil, fmt.Errorf("invalid label count %d in %s", size, file.Name())
+	}
+
+	raw, err := io.ReadAll(file)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) < int(size) {
+		return nil, fmt.Errorf("not enough label data in %s: got %d bytes, want %d", file.Name(), len(raw), size)
+	}
 
 	var labels []mat.MutableVector = make([]mat.MutableVector, size)
 	for i := 0; i < int(size); i++ {
-		label, err := readFromFile[byte](file)
-		if err != nil {
-			return nil, err
-		}
 		labels[i] = mat.NewVecDense(10, nil)
-		labels[i].SetVec(int(label), 1)
+		labels[i].SetVec(int(raw[i]), 1)
 	}
 	return labels, nil
 }

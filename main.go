@@ -76,7 +76,7 @@ func buildNetwork(dataset *MNISTDataset.MNISTDataset) (*NeuralNetwork.NeuralNetw
 	inputSize := dataset.TrainImages[0].Len()
 	outputSize := dataset.TrainLabels[0].Len()
 
-	layerSizes := []int{inputSize, 392, 196, outputSize}
+	layerSizes := []int{inputSize, 392, 196, 128, 64, 32, outputSize}
 	activation := ActivationFunctions.NewReLU()
 	loss := LossFunctions.NewSoftmaxCrossEntropyLoss()
 	weightInit := WeightInitialization.NewKaimingHeInit(true)
@@ -117,24 +117,22 @@ func runEpoch(
 	labels []mat.MutableVector,
 	batchSize int,
 ) error {
-	predictions := make([]mat.Vector, 0, batchSize)
 	expected := make([]mat.Vector, 0, batchSize)
 
 	for i := range images {
-		predictions = append(predictions, net.Predict(images[i], true))
 		expected = append(expected, labels[i])
+		net.Predict(images[i], true)
 
-		if len(predictions) == batchSize {
-			if err := net.LearnBatch(predictions, expected, batchSize); err != nil {
+		if len(expected) == batchSize {
+			if err := net.LearnBatch(expected, batchSize); err != nil {
 				return err
 			}
-			predictions = predictions[:0]
 			expected = expected[:0]
 		}
 	}
 
-	if len(predictions) > 0 {
-		if err := net.LearnBatch(predictions, expected, len(predictions)); err != nil {
+	if len(expected) > 0 {
+		if err := net.LearnBatch(expected, len(expected)); err != nil {
 			return err
 		}
 	}
