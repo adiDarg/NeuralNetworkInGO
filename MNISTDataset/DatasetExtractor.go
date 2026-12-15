@@ -13,7 +13,7 @@ import (
 
 type MNISTDataset struct {
 	TrainLabels []mat.MutableVector
-	trainImages []mat.MutableVector
+	TrainImages []mat.MutableVector
 	TestLabels  []mat.MutableVector
 	TestImages  []mat.MutableVector
 }
@@ -21,7 +21,7 @@ type MNISTDataset struct {
 func NewMNISTDataset() *MNISTDataset {
 	return &MNISTDataset{
 		TrainLabels: nil,
-		trainImages: nil,
+		TrainImages: nil,
 		TestLabels:  nil,
 		TestImages:  nil,
 	}
@@ -38,7 +38,7 @@ func (self *MNISTDataset) ExtractFromDataset() error {
 	if err != nil {
 		return err
 	}
-	self.trainImages, err = self.extractImagesFile(filepath.Join(path, "train-images.idx3-ubyte"))
+	self.TrainImages, err = self.extractImagesFile(filepath.Join(path, "train-images.idx3-ubyte"))
 	if err != nil {
 		return err
 	}

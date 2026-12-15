@@ -5,6 +5,7 @@ import (
 	"NeuralNetwork/LossFunctions"
 	"NeuralNetwork/WeightInitialization"
 	"errors"
+	"fmt"
 
 	"gonum.org/v1/gonum/mat"
 )
@@ -47,12 +48,14 @@ func NewNeuralNetwork(layerSizes []int, activationFunction ActivationFunctions.A
 }
 
 func (self *NeuralNetwork) Predict(input mat.Vector, isForLearning bool) mat.Vector {
-	self.rawOutputs = append(self.rawOutputs, make([]*mat.VecDense, 0))
-	self.predictions = append(self.predictions, make([]*mat.VecDense, 0))
-	var batchIndex int = len(self.rawOutputs) - 1
+	var batchIndex int
 
 	// Input is treated as prediction of 0th layer in backpropagation
 	if isForLearning {
+		self.rawOutputs = append(self.rawOutputs, make([]*mat.VecDense, 0))
+		self.predictions = append(self.predictions, make([]*mat.VecDense, 0))
+		batchIndex = len(self.rawOutputs) - 1
+
 		var inputCopy *mat.VecDense = mat.NewVecDense(input.Len(), nil)
 		inputCopy.CopyVec(input)
 		self.predictions[batchIndex] = append(self.predictions[batchIndex], inputCopy)
@@ -92,15 +95,20 @@ func (self *NeuralNetwork) Predict(input mat.Vector, isForLearning bool) mat.Vec
 	return result
 }
 
-func (self *NeuralNetwork) LearnBatch(predictions []mat.Vector, expectedResults []mat.Vector) error {
-	if predictions == nil || expectedResults == nil || len(predictions) != len(expectedResults) {
-		return errors.New("invalid input: predictions and expectedResults must both be valid arrays of the same length")
+func (self *NeuralNetwork) LearnBatch(predictions []mat.Vector, expectedResults []mat.Vector, batchSize int) error {
+	defer self.clearPredictionMemory()
+	if len(self.rawOutputs) < batchSize || len(self.predictions) < batchSize {
+		return fmt.Errorf(
+			"recorded history mismatch: got %d rawOutputs and %d predictions for batch size %d",
+			len(self.rawOutputs),
+			len(self.predictions),
+			batchSize,
+		)
 	}
 	var gradients []mat.Vector = make([]mat.Vector, 0)
 	for i := range predictions {
 		gradients = append(gradients, self.lossFunction.GetGradient(predictions[i], expectedResults[i]))
 	}
-	var numBatches int = len(predictions)
 
 	var finalWeightsMods []*mat.Dense = make([]*mat.Dense, len(self.weights))
 	var finalBiasMods []*mat.VecDense = make([]*mat.VecDense, len(self.biases))
@@ -136,15 +144,15 @@ func (self *NeuralNetwork) LearnBatch(predictions []mat.Vector, expectedResults 
 
 	}
 	for i := 0; i < len(self.weights); i++ {
-		finalWeightsMods[i].Scale(self.learningRate/float64(numBatches), finalWeightsMods[i])
+		finalWeightsMods[i].Scale(self.learningRate/float64(batchSize), finalWeightsMods[i])
 		self.weights[i].Sub(self.weights[i], finalWeightsMods[i])
 
-		finalBiasMods[i].ScaleVec(self.learningRate/float64(numBatches), finalBiasMods[i])
+		finalBiasMods[i].ScaleVec(self.learningRate/float64(batchSize), finalBiasMods[i])
 		self.biases[i].SubVec(self.biases[i], finalBiasMods[i])
 	}
-	self.clearPredictionMemory()
 	return nil
 }
+
 func (self *NeuralNetwork) clearPredictionMemory() {
 	self.rawOutputs = self.rawOutputs[:0]
 	self.predictions = self.predictions[:0]
