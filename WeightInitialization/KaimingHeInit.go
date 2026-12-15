@@ -34,7 +34,7 @@ func (self *KaimingHeInit) InitWeightsAndBiases(weights []*mat.Dense, biases []*
 
 		for j := range r {
 			for k := range c {
-				randVal := rand.Float64() * math.Sqrt(2.0/float64(n))
+				randVal := rand.NormFloat64() * math.Sqrt(2.0/float64(n))
 				weight.Set(j, k, randVal)
 			}
 		}

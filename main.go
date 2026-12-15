@@ -26,28 +26,37 @@ var (
 	blueColor  = color.NRGBA{R: 30, G: 110, B: 220, A: 255}
 )
 
-type trainConfig struct {
-	batchSize    int
-	epochs       int
-	learningRate float64
+type appConfig struct {
+	batchSize          int
+	epochs             int
+	learningRate       float64
+	hiddenLayerSizes   []int
+	activationFunction ActivationFunctions.ActivationFunction
+	lossFunction       LossFunctions.LossFunction
+	weightInitializer  WeightInitialization.WeightInitializer
 }
 
 func main() {
+	cfg := appConfig{
+		batchSize:          64,
+		epochs:             10,
+		learningRate:       0.2,
+		hiddenLayerSizes:   []int{392, 196, 128, 64},
+		activationFunction: ActivationFunctions.NewReLU(),
+		lossFunction:       LossFunctions.NewSoftmaxCrossEntropyLoss(),
+		weightInitializer:  WeightInitialization.NewKaimingHeInit(true),
+	}
+
 	dataset, err := loadMNIST()
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
 
-	net, err := buildNetwork(dataset)
+	net, err := buildNetwork(dataset, cfg)
 	if err != nil {
 		fmt.Println(err)
 		return
-	}
-
-	cfg := trainConfig{
-		batchSize: 64,
-		epochs:    10,
 	}
 
 	accuracies, err := trainAndEvaluateEpochs(net, dataset, cfg)
@@ -57,7 +66,11 @@ func main() {
 	}
 
 	testStart := time.Now()
-	finalAcc := evaluateAccuracy(net, dataset.TestImages, dataset.TestLabels)
+	finalAcc, err := evaluateAccuracy(net, dataset.TestImages, dataset.TestLabels)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
 	testElapsed := time.Since(testStart)
 
 	fmt.Printf("Final test accuracy: %.4f (evaluated in %s)\n\n", finalAcc, testElapsed)
@@ -72,23 +85,46 @@ func loadMNIST() (*MNISTDataset.MNISTDataset, error) {
 	return dataset, nil
 }
 
-func buildNetwork(dataset *MNISTDataset.MNISTDataset) (*NeuralNetwork.NeuralNetwork, error) {
+func buildNetwork(dataset *MNISTDataset.MNISTDataset, cfg appConfig) (*NeuralNetwork.BatchNeuralNetwork, error) {
+	if dataset == nil || len(dataset.TrainImages) == 0 || len(dataset.TrainLabels) == 0 {
+		return nil, fmt.Errorf("training dataset must contain images and labels")
+	}
+	if len(dataset.TrainImages) != len(dataset.TrainLabels) {
+		return nil, fmt.Errorf("training image count %d does not match label count %d", len(dataset.TrainImages), len(dataset.TrainLabels))
+	}
+	if dataset.TrainImages[0] == nil || dataset.TrainLabels[0] == nil {
+		return nil, fmt.Errorf("training image and label vectors must not be nil")
+	}
 	inputSize := dataset.TrainImages[0].Len()
 	outputSize := dataset.TrainLabels[0].Len()
+	layerSizes := make([]int, 0, len(cfg.hiddenLayerSizes)+2)
+	layerSizes = append(layerSizes, inputSize)
+	layerSizes = append(layerSizes, cfg.hiddenLayerSizes...)
+	layerSizes = append(layerSizes, outputSize)
 
-	layerSizes := []int{inputSize, 392, 196, 128, 64, 32, outputSize}
-	activation := ActivationFunctions.NewReLU()
-	loss := LossFunctions.NewSoftmaxCrossEntropyLoss()
-	weightInit := WeightInitialization.NewKaimingHeInit(true)
-
-	return NeuralNetwork.NewNeuralNetwork(layerSizes, activation, loss, 0.05, weightInit)
+	return NeuralNetwork.NewBatchNeuralNetwork(
+		layerSizes,
+		cfg.activationFunction,
+		cfg.lossFunction,
+		cfg.learningRate,
+		cfg.weightInitializer,
+	)
 }
 
 func trainAndEvaluateEpochs(
-	net *NeuralNetwork.NeuralNetwork,
+	net *NeuralNetwork.BatchNeuralNetwork,
 	dataset *MNISTDataset.MNISTDataset,
-	cfg trainConfig,
+	cfg appConfig,
 ) ([]float64, error) {
+	if dataset == nil {
+		return nil, fmt.Errorf("dataset must not be nil")
+	}
+	if cfg.epochs < 0 {
+		return nil, fmt.Errorf("epoch count must not be negative, got %d", cfg.epochs)
+	}
+	if cfg.batchSize <= 0 {
+		return nil, fmt.Errorf("batch size must be positive, got %d", cfg.batchSize)
+	}
 	accuracies := make([]float64, 0, cfg.epochs)
 
 	for epoch := range cfg.epochs {
@@ -98,7 +134,10 @@ func trainAndEvaluateEpochs(
 			return nil, fmt.Errorf("epoch %d: %w", epoch, err)
 		}
 
-		acc := evaluateAccuracy(net, dataset.TestImages, dataset.TestLabels)
+		acc, err := evaluateAccuracy(net, dataset.TestImages, dataset.TestLabels)
+		if err != nil {
+			return nil, fmt.Errorf("epoch %d evaluation: %w", epoch, err)
+		}
 		accuracies = append(accuracies, acc)
 
 		elapsed := time.Since(start)
@@ -112,27 +151,56 @@ func trainAndEvaluateEpochs(
 }
 
 func runEpoch(
-	net *NeuralNetwork.NeuralNetwork,
+	net *NeuralNetwork.BatchNeuralNetwork,
 	images []mat.MutableVector,
 	labels []mat.MutableVector,
 	batchSize int,
 ) error {
-	expected := make([]mat.Vector, 0, batchSize)
+	if batchSize <= 0 {
+		return fmt.Errorf("batch size must be positive, got %d", batchSize)
+	}
+	if len(images) != len(labels) {
+		return fmt.Errorf("image count %d does not match label count %d", len(images), len(labels))
+	}
+	if net == nil {
+		return fmt.Errorf("network must not be nil")
+	}
+	if len(images) == 0 {
+		return nil
+	}
+	if images[0] == nil || labels[0] == nil {
+		return fmt.Errorf("image and label vectors must not be nil")
+	}
 
+	inputSize := images[0].Len()
+	outputSize := labels[0].Len()
+	if inputSize == 0 || outputSize == 0 {
+		return fmt.Errorf("image and label vectors must have positive lengths")
+	}
 	for i := range images {
-		expected = append(expected, labels[i])
-		net.Predict(images[i], true)
-
-		if len(expected) == batchSize {
-			if err := net.LearnBatch(expected, batchSize); err != nil {
-				return err
-			}
-			expected = expected[:0]
+		if images[i] == nil || images[i].Len() != inputSize {
+			return fmt.Errorf("image %d has an invalid or inconsistent length", i)
+		}
+		if labels[i] == nil || labels[i].Len() != outputSize {
+			return fmt.Errorf("label %d has an invalid or inconsistent length", i)
 		}
 	}
 
-	if len(expected) > 0 {
-		if err := net.LearnBatch(expected, len(expected)); err != nil {
+	for i := 0; i < len(images); i += batchSize {
+		currentBatchSize := min(batchSize, len(images)-i)
+		imageBatch := mat.NewDense(currentBatchSize, inputSize, nil)
+		expectedBatch := mat.NewDense(currentBatchSize, outputSize, nil)
+		for j := 0; j < currentBatchSize; j++ {
+			for k := 0; k < inputSize; k++ {
+				imageBatch.Set(j, k, images[i+j].AtVec(k))
+			}
+			for k := 0; k < outputSize; k++ {
+				expectedBatch.Set(j, k, labels[i+j].AtVec(k))
+			}
+		}
+		net.BatchPredict(imageBatch, true)
+
+		if err := net.LearnBatch(expectedBatch); err != nil {
 			return err
 		}
 	}
@@ -140,18 +208,44 @@ func runEpoch(
 	return nil
 }
 
-func evaluateAccuracy(net *NeuralNetwork.NeuralNetwork, images []mat.MutableVector, labels []mat.MutableVector) float64 {
+func evaluateAccuracy(net *NeuralNetwork.BatchNeuralNetwork, images []mat.MutableVector, labels []mat.MutableVector) (float64, error) {
+	if len(images) != len(labels) {
+		return 0, fmt.Errorf("image count %d does not match label count %d", len(images), len(labels))
+	}
 	if len(images) == 0 {
-		return 0
+		return 0, nil
+	}
+	if net == nil {
+		return 0, fmt.Errorf("network must not be nil")
+	}
+	if images[0] == nil || labels[0] == nil {
+		return 0, fmt.Errorf("image and label vectors must not be nil")
+	}
+	inputSize := images[0].Len()
+	outputSize := labels[0].Len()
+	if inputSize == 0 || outputSize == 0 {
+		return 0, fmt.Errorf("image and label vectors must have positive lengths")
+	}
+	for i := range images {
+		if images[i] == nil || images[i].Len() != inputSize {
+			return 0, fmt.Errorf("image %d has an invalid or inconsistent length", i)
+		}
+		if labels[i] == nil || labels[i].Len() != outputSize {
+			return 0, fmt.Errorf("label %d has an invalid or inconsistent length", i)
+		}
 	}
 	correct := 0
 	for i := range images {
-		pred := net.Predict(images[i], false)
+		image := mat.NewDense(1, inputSize, nil)
+		for feature := 0; feature < inputSize; feature++ {
+			image.Set(0, feature, images[i].AtVec(feature))
+		}
+		pred := net.BatchPredict(image, false)
 		if isCorrectPrediction(pred, labels[i]) {
 			correct++
 		}
 	}
-	return float64(correct) / float64(len(images))
+	return float64(correct) / float64(len(images)), nil
 }
 
 func shuffleDataset(images []mat.MutableVector, labels []mat.MutableVector) {
@@ -265,13 +359,19 @@ func renderAccuracyGraph(accuracies []float64) {
 	w.Resize(fyne.NewSize(width, height))
 	w.ShowAndRun()
 }
-func isCorrectPrediction(prediction, expectedResult mat.Vector) bool {
-	n := prediction.Len()
+func isCorrectPrediction(prediction mat.Matrix, expectedResult mat.Vector) bool {
+	if prediction == nil || expectedResult == nil {
+		return false
+	}
+	rows, n := prediction.Dims()
+	if rows != 1 || n == 0 || n != expectedResult.Len() {
+		return false
+	}
 	maxIdx := 0
-	maxVal := prediction.AtVec(0)
+	maxVal := prediction.At(0, 0)
 
 	for i := 1; i < n; i++ {
-		if v := prediction.AtVec(i); v > maxVal {
+		if v := prediction.At(0, i); v > maxVal {
 			maxVal = v
 			maxIdx = i
 		}

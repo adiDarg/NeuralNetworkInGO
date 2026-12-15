@@ -22,6 +22,7 @@ func (self *SoftmaxCrossEntropyLoss) GetGradient(prediction mat.Vector, expected
 	var softMaxPred mat.Vector = GetSoftMax(prediction)
 	var gradient *mat.VecDense = mat.NewVecDense(softMaxPred.Len(), nil)
 	gradient.SubVec(softMaxPred, expectedResult)
+	gradient.ScaleVec(1/float64(expectedResult.Len()), gradient)
 	return gradient
 }
 func GetSoftMax(x mat.Vector) mat.Vector {
@@ -40,5 +41,26 @@ func GetSoftMax(x mat.Vector) mat.Vector {
 	}
 
 	result.ScaleVec(1.0/expSum, result)
+	return result
+}
+
+func (self *SoftmaxCrossEntropyLoss) GetLossBatch(prediction mat.Matrix, expectedResult mat.Matrix) []float64 {
+	rows, cols := validateBatchDimensions(prediction, expectedResult)
+	result := make([]float64, rows)
+	for row := range rows {
+		result[row] = self.GetLoss(batchRow(prediction, row, cols), batchRow(expectedResult, row, cols))
+	}
+	return result
+}
+
+func (self *SoftmaxCrossEntropyLoss) GetGradientBatch(prediction mat.Matrix, expectedResult mat.Matrix) mat.Matrix {
+	rows, cols := validateBatchDimensions(prediction, expectedResult)
+	result := mat.NewDense(rows, cols, nil)
+	for row := range rows {
+		gradient := self.GetGradient(batchRow(prediction, row, cols), batchRow(expectedResult, row, cols))
+		for col := range cols {
+			result.Set(row, col, gradient.AtVec(col))
+		}
+	}
 	return result
 }

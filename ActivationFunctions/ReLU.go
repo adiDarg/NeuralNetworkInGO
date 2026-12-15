@@ -25,3 +25,27 @@ func (ReLU) ApplyDerivative(x mat.Vector) mat.Vector {
 	}
 	return result
 }
+
+func (ReLU) ApplyBatch(x mat.Matrix) mat.Matrix {
+	rows, cols := x.Dims()
+	result := mat.NewDense(rows, cols, nil)
+	for row := range rows {
+		for col := range cols {
+			result.Set(row, col, max(0, x.At(row, col)))
+		}
+	}
+	return result
+}
+
+func (ReLU) ApplyDerivativeBatch(x mat.Matrix) mat.Matrix {
+	rows, cols := x.Dims()
+	result := mat.NewDense(rows, cols, nil)
+	for row := range rows {
+		for col := range cols {
+			if x.At(row, col) > 0 {
+				result.Set(row, col, 1)
+			}
+		}
+	}
+	return result
+}
